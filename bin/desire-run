@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Run the next unchecked terminal desire via t-do (headless).
+set -euo pipefail
+
+DESIRES="${HOME}/.terminal-desires.md"
+MARK=0
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help)
+      echo "Usage: desire-run [--mark]"
+      echo "  Runs first '- [ ]' wish from ~/.terminal-desires.md via t-do"
+      exit 0
+      ;;
+    --mark) MARK=1; shift ;;
+    *) echo "Unknown: $1" >&2; exit 1 ;;
+  esac
+done
+
+if [[ ! -f "$DESIRES" ]]; then
+  echo "No desires file: $DESIRES" >&2
+  exit 1
+fi
+
+LINE=$(grep -m1 -E '^- \[ \]' "$DESIRES" || true)
+if [[ -z "$LINE" ]]; then
+  echo "No pending desires. Add one: desire \"your wish\""
+  exit 0
+fi
+
+WISH="${LINE#- [ ] }"
+echo "▶ Desire: $WISH"
+echo ""
+
+if t-do "Terminal desire (implement fully): $WISH"; then
+  if [[ $MARK -eq 1 ]]; then
+    sed -i "0,/- \\[ \\]/{s/- \\[ \\]/- [x]/}" "$DESIRES"
+    echo "" >>"$DESIRES"
+    echo "- $(date +%Y-%m-%d) — Done: $WISH" >>"$DESIRES"
+    echo "✓ Marked complete in $DESIRES"
+  fi
+else
+  echo "✗ t-do failed — desire not marked" >&2
+  exit 1
+fi

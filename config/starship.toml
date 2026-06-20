@@ -1,0 +1,48 @@
+"$schema" = 'https://starship.rs/config-schema.json'
+
+format = """
+[░▒▓](#a855f7)\
+$username\
+[▓▒░](bg:#a855f7 fg:#7c3aed)\
+$directory\
+[░▒▓](bg:#7c3aed fg:#22d3ee)\
+$git_branch\
+$git_status\
+[░▒▓](bg:#22d3ee fg:#0f172a)\
+$c\
+$rust\
+$python\
+[░▒▓](bg:#0f172a fg:#a3e635)\
+$cmd_duration\
+$time\
+[▓▒░ ](bg:#0f172a fg:#1e1e2e)\
+$line_break\
+$character"""
+
+[username]
+style_user = "bold purple"
+style_root = "bold red"
+format = "[$user]($style) "
+show_always = true
+
+[directory]
+truncation_length = 4
+truncate_to_repo = true
+style = "bold cyan"
+
+[character]
+success_symbol = "[❯](bold green)"
+error_symbol = "[❯](bold red)"
+vimcmd_symbol = "[❮](bold yellow)"
+
+[cmd_duration]
+min_time = 2000
+format = "took [$duration]($style) "
+
+[time]
+disabled = false
+format = "[$time]($style)"
+time_format = "%H:%M"
+
+[python]
+python_binary = ["python3", "python"]

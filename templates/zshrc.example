@@ -1,0 +1,12 @@
+# Linux Cockpit — modular zsh loader
+# Copy to ~/.zshrc
+
+export PATH="$HOME/.local/bin:$HOME/bin:$PATH"
+
+for f in "$HOME/.zsh"/[0-9][0-9]-*.zsh(N); do
+  source "$f"
+done
+[[ -f "$HOME/.zsh/99-local.zsh" ]] && source "$HOME/.zsh/99-local.zsh"
+
+# Optional: welcome on new shell
+[[ -x "$HOME/bin/motd" ]] && "$HOME/bin/motd"

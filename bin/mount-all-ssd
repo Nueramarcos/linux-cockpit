@@ -1,0 +1,125 @@
+#!/usr/bin/env bash
+# Mount all storage volumes (SSD, HDD, NTFS, EFI, recovery).
+# Run: mount-all-ssd   (uses pkexec if not root)
+
+set -euo pipefail
+
+USER_NAME="${SUDO_USER:-marcos}"
+USER_UID="$(id -u "$USER_NAME")"
+USER_GID="$(id -g "$USER_NAME")"
+FSTAB="/etc/fstab"
+
+log() { echo "[mount-all-ssd] $*"; }
+
+need_root() {
+  if [[ $EUID -ne 0 ]]; then
+    exec pkexec "$0" "$@"
+  fi
+}
+
+ensure_mountpoint() {
+  mkdir -p "$1"
+  chown "$USER_NAME:$USER_NAME" "$1" 2>/dev/null || true
+}
+
+mount_ntfs() {
+  local dev="$1" mp="$2"
+  ensure_mountpoint "$mp"
+  if mountpoint -q "$mp"; then
+    log "$mp already mounted"
+    return 0
+  fi
+  log "NTFS $dev -> $mp"
+  ntfsfix -d "$dev" 2>/dev/null || true
+  if ! mount -t ntfs-3g -o uid="$USER_UID",gid="$USER_GID",umask=022,nofail "$dev" "$mp" 2>/dev/null; then
+    mount -t ntfs-3g -o uid="$USER_UID",gid="$USER_GID",umask=022,nofail,remove_hibernfile "$dev" "$mp"
+  fi
+}
+
+mount_vfat() {
+  local dev="$1" mp="$2" extra="${3:-}"
+  ensure_mountpoint "$mp"
+  if mountpoint -q "$mp"; then
+    log "$mp already mounted"
+    return 0
+  fi
+  log "vfat $dev -> $mp"
+  mount -t vfat -o uid="$USER_UID",gid="$USER_GID",umask=022,nofail$extra "$dev" "$mp"
+}
+
+add_fstab() {
+  local line="$1" mp="$2"
+  if grep -qF "$mp" "$FSTAB" 2>/dev/null; then
+    return 0
+  fi
+  echo "$line" >>"$FSTAB"
+  log "fstab + $mp"
+}
+
+init_adata_ssd() {
+  local dev=/dev/sdc
+  if [[ -b "${dev}1" ]]; then
+    return 0
+  fi
+  log "Initializing blank ADATA SSD ($dev) ..."
+  parted -s "$dev" mklabel gpt
+  parted -s "$dev" mkpart primary ext4 1MiB 100%
+  partprobe "$dev"
+  sleep 2
+  mkfs.ext4 -L ADATA-SSD -F "${dev}1"
+}
+
+fix_swap_fstab() {
+  if grep -q 'swap.imgnoneswap' "$FSTAB" 2>/dev/null; then
+    sed -i 's|/swap.imgnoneswapsw00|/swap.img none swap sw 0 0|' "$FSTAB"
+    log "Fixed broken swap line in fstab"
+  fi
+  if [[ -f /swap.img ]] && ! swapon --show | grep -q swap.img; then
+    swapon /swap.img 2>/dev/null && log "Enabled /swap.img" || true
+  fi
+}
+
+main() {
+  need_root "$@"
+  cp -a "$FSTAB" "${FSTAB}.bak.$(date +%Y%m%d%H%M%S)"
+  fix_swap_fstab
+
+  # === Data (already configured) ===
+  init_adata_ssd
+
+  mount_ntfs /dev/sdd3 /mnt/ssd-nvme
+  add_fstab "UUID=2E0822D508229C39 /mnt/ssd-nvme ntfs-3g uid=$USER_UID,gid=$USER_GID,umask=022,nofail,x-systemd.automount 0 0" /mnt/ssd-nvme
+
+  if [[ -b /dev/sdc1 ]] && ! mountpoint -q /mnt/ssd-adata; then
+    ensure_mountpoint /mnt/ssd-adata
+    mount -o defaults,nofail /dev/sdc1 /mnt/ssd-adata
+    chown "$USER_NAME:$USER_NAME" /mnt/ssd-adata
+  fi
+  add_fstab "UUID=410f2579-54d3-4038-a647-8499ce6ba1ac /mnt/ssd-adata ext4 defaults,nofail,x-systemd.automount 0 2" /mnt/ssd-adata
+
+  mount_ntfs /dev/sda3 /mnt/hdd-data
+  add_fstab "UUID=443A32373A3225F8 /mnt/hdd-data ntfs-3g uid=$USER_UID,gid=$USER_GID,umask=022,nofail,x-systemd.automount 0 0" /mnt/hdd-data
+
+  # === Previously skipped ===
+  mount_ntfs /dev/sdb2 /mnt/win-samsung
+  add_fstab "UUID=F6F07120F070E7EF /mnt/win-samsung ntfs-3g uid=$USER_UID,gid=$USER_GID,umask=022,nofail,x-systemd.automount 0 0" /mnt/win-samsung
+
+  mount_ntfs /dev/sdd4 /mnt/win-nvme-recovery
+  add_fstab "UUID=B2C4D099C4D06161 /mnt/win-nvme-recovery ntfs-3g uid=$USER_UID,gid=$USER_GID,umask=022,nofail,x-systemd.automount 0 0" /mnt/win-nvme-recovery
+
+  # EFI / small vfat (read-only for Windows EFI partitions)
+  mount_vfat /dev/sda2 /mnt/hdd-efi ",ro"
+  add_fstab "UUID=8849-9C91 /mnt/hdd-efi vfat uid=$USER_UID,gid=$USER_GID,umask=022,ro,nofail,x-systemd.automount 0 0" /mnt/hdd-efi
+
+  mount_vfat /dev/sdd1 /mnt/nvme-efi ",ro"
+  add_fstab "UUID=BC21-F56C /mnt/nvme-efi vfat uid=$USER_UID,gid=$USER_GID,umask=022,ro,nofail,x-systemd.automount 0 0" /mnt/nvme-efi
+
+  log ""
+  log "Mounted under /mnt:"
+  findmnt -R /mnt -o TARGET,SOURCE,FSTYPE,SIZE,AVAIL 2>/dev/null || ls -la /mnt/
+  log ""
+  log "Skipped (no usable filesystem): sda1, sdb1, sdd2, sdd5 — GPT/MSR/reserved"
+  log "System (do not duplicate): sdb3 /boot/efi, sdb4 /"
+}
+
+main "$@"

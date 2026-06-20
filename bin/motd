@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# Cockpit welcome — short, inspiring, not noisy
+
+HOST=$(hostname -s 2>/dev/null || echo "linux")
+PENDING=$(grep -cE '^- \[ \]' "$HOME/.terminal-desires.md" 2>/dev/null || echo 0)
+
+quotes=(
+  "The terminal is a workshop. Build something."
+  "Small tools, fast loops, shipped wishes."
+  "Agents listen when you write desires."
+  "Clarity in the shell, chaos in the code — that's the way."
+  "One desire at a time. The machine learns."
+)
+q="${quotes[$((RANDOM % ${#quotes[@]}))]}"
+
+printf '\n\033[38;5;141m▓▒░\033[0m \033[1m%s\033[0m \033[38;5;141m░▒▓\033[0m  \033[2m%s\033[0m\n' "$HOST" "$(date '+%A %H:%M')"
+printf '\033[3m%s\033[0m\n\n' "$q"
+
+if [[ -f "$HOME/issue-agent/logs/airport-supervisor.pid" ]] && kill -0 "$(cat "$HOME/issue-agent/logs/airport-supervisor.pid" 2>/dev/null)" 2>/dev/null; then
+  printf '\033[38;5;196mworkshop\033[0m ON — \033[1mheat\033[0m to watch · \033[1mwf\033[0m to stop\n\n'
+elif [[ "$PENDING" -gt 0 ]]; then
+  printf '\033[33m%d terminal desire(s) waiting\033[0m — run \033[1mcockpit\033[0m or \033[1mgrok\033[0m\n\n' "$PENDING"
+else
+  printf 'Leaving? \033[1mwo\033[0m starts airport detached — safe to close terminal\n\n'
+fi
